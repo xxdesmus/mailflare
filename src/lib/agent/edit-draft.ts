@@ -29,6 +29,7 @@ export async function editAgentDraft(context: AgentToolContext, input: AgentDraf
 	if (!draft) throw new Error("Draft not found in the selected mailbox");
 	const [metadata] = await db.select().from(agentDraftMetadata).where(and(eq(agentDraftMetadata.draftId, draft.id), eq(agentDraftMetadata.mailboxId, context.mailboxId))).limit(1);
 	if (!metadata) throw new Error("This draft was not created by the assistant");
+	if (context.origin === "mcp" && context.mcpKeyId && metadata.creatorMcpKeyId !== context.mcpKeyId) throw new Error("Draft not found in the selected mailbox");
 	if (metadata.revision !== input.expectedRevision) throw new Error("Draft changed; read it again before editing");
 
 	const fromAddr = input.from === undefined ? draft.fromAddr : (await getAuthorizedSenderAddress(context.env, { userId: context.user.id, mailboxId: context.mailboxId, from: input.from })).fromAddr;

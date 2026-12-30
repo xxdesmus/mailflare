@@ -5,6 +5,8 @@ import { newId } from "@/lib/ids";
 import { sha256Hex } from "@/lib/auth/oidc/protocol";
 import { getBranding } from "@/lib/branding/service";
 import { sendSystemEmail } from "@/lib/email/system-mail";
+import { canManageUserAccount } from "@/lib/auth/admin";
+import type { SessionUser } from "@/lib/auth/types";
 import type { Translator } from "@/lib/i18n/utils";
 import { buildSsoSetupEmail, setupLinkUrl, SETUP_LINK_DAYS } from "./setup-utils";
 
@@ -14,11 +16,24 @@ const NO_BINDING = "-";
 
 export type UserWithoutSso = { id: string; name: string; email: string; resetEmail: string | null; role: "admin" | "user" };
 
+type SetupActor = Pick<SessionUser, "role" | "isPrimaryAdmin" | "canManageUsers">;
+
+/** Whether the actor may create setup links for every one of these accounts. */
+export async function canManageSetupTargets(env: CloudflareEnv, actor: SetupActor, userIds: string[]): Promise<boolean> {
+	const ids = Array.from(new Set(userIds)).slice(0, MAX_USERS);
+	if (ids.length === 0) return true;
+	const rows = await getDb(env)
+		.select({ role: users.role, isPrimaryAdmin: users.isPrimaryAdmin })
+		.from(users)
+		.where(inArray(users.id, ids));
+	return rows.length === ids.length && rows.every((row) => canManageUserAccount(actor, row));
+}
+
 /** Accounts that can sign in but have no identity at this issuer. */
-export async function listUsersWithoutSso(env: CloudflareEnv, issuer: string): Promise<UserWithoutSso[]> {
+export async function listUsersWithoutSso(env: CloudflareEnv, issuer: string, actor: SetupActor): Promise<UserWithoutSso[]> {
 	const db = getDb(env);
-	return db
-		.select({ id: users.id, name: users.name, email: users.email, resetEmail: users.resetEmail, role: users.role })
+	const rows = await db
+		.select({ id: users.id, name: users.name, email: users.email, resetEmail: users.resetEmail, role: users.role, isPrimaryAdmin: users.isPrimaryAdmin })
 		.from(users)
 		.where(
 			and(
@@ -27,7 +42,10 @@ export async function listUsersWithoutSso(env: CloudflareEnv, issuer: string): P
 				notExists(db.select({ one: sql`1` }).from(userIdentities).where(and(eq(userIdentities.userId, users.id), eq(userIdentities.issuer, issuer)))),
 			),
 		)
-		.orderBy(users.email) as Promise<UserWithoutSso[]>;
+		.orderBy(users.email);
+	return rows
+		.filter((row) => canManageUserAccount(actor, { role: row.role, isPrimaryAdmin: row.isPrimaryAdmin }))
+		.map(({ isPrimaryAdmin: _isPrimaryAdmin, ...row }) => row);
 }
 
 /** Ids of the accounts that have an identity at this issuer. */

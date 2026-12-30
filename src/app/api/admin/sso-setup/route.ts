@@ -7,7 +7,7 @@ import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 import { isPasswordLoginEnabled } from "@/lib/auth/password-policy";
 import { trustedResetOrigin } from "@/lib/auth/password-reset-utils";
 import { getOidcConfig } from "@/lib/auth/oidc/config";
-import { createSetupLinks, listLinkedUserIds, listUsersWithoutSso, sendSetupEmails } from "@/lib/auth/oidc/setup";
+import { canManageSetupTargets, createSetupLinks, listLinkedUserIds, listUsersWithoutSso, sendSetupEmails } from "@/lib/auth/oidc/setup";
 import { getServerTranslator } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +21,9 @@ const bodySchema = z.object({
 async function adminAccess(request: Request) {
 	const env = getEnv();
 	const user = await requireUser(env, request).catch(() => null);
-	if (!user || !isAdmin(user)) return { env: null, error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-	if (!canManageUsers(user)) return { env: null, error: NextResponse.json({ error: "You do not have permission to manage users" }, { status: 403 }) };
-	return { env, error: null };
+	if (!user || !isAdmin(user)) return { env: null, user: null, error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+	if (!canManageUsers(user)) return { env: null, user: null, error: NextResponse.json({ error: "You do not have permission to manage users" }, { status: 403 }) };
+	return { env, user, error: null };
 }
 
 /** Which accounts have linked single sign-on and which have not, for the Accounts page. */
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
 	const config = getOidcConfig(env);
 	if (!config) return NextResponse.json({ enabled: false, passwordLoginEnabled: isPasswordLoginEnabled(env), label: null, users: [], linkedUserIds: [] }, { headers: { "Cache-Control": "no-store" } });
 	return NextResponse.json(
-		{ enabled: true, passwordLoginEnabled: isPasswordLoginEnabled(env), label: config.label, users: await listUsersWithoutSso(env, config.issuer), linkedUserIds: await listLinkedUserIds(env, config.issuer) },
+		{ enabled: true, passwordLoginEnabled: isPasswordLoginEnabled(env), label: config.label, users: await listUsersWithoutSso(env, config.issuer, access.user), linkedUserIds: await listLinkedUserIds(env, config.issuer) },
 		{ headers: { "Cache-Control": "no-store" } },
 	);
 }
@@ -49,6 +49,9 @@ export async function POST(request: Request) {
 	if (!config) return NextResponse.json({ error: "Single sign-on is not turned on" }, { status: 409 });
 	const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) return NextResponse.json({ error: "Choose at least one account" }, { status: 400 });
+	if (!(await canManageSetupTargets(env, access.user!, parsed.data.userIds))) {
+		return NextResponse.json({ error: "You do not have permission to manage one or more of these accounts" }, { status: 403 });
+	}
 	// The link is a credential, so its address never comes from a header the requester controls.
 	const origin = trustedResetOrigin(env, request.url);
 	if (!origin) return NextResponse.json({ error: "Set APP_URL to this install's public address before creating setup links", code: "app_url_required" }, { status: 409 });

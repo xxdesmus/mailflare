@@ -216,6 +216,7 @@ export async function runEmailTool(context: AgentToolContext, name: EmailToolNam
 		const row = await ownMessage(context, input.draftId as string);
 		const [metadata] = await db.select().from(agentDraftMetadata).where(eq(agentDraftMetadata.draftId, row.id)).limit(1);
 		if (row.status !== "draft" || !metadata || metadata.revision !== input.expectedRevision || metadata.humanEditedAt) throw new Error("Draft changed or cannot be discarded");
+		if (context.origin === "mcp" && context.mcpKeyId && metadata.creatorMcpKeyId !== context.mcpKeyId) throw new Error("Draft changed or cannot be discarded");
 		if (context.origin === "chat") return { action: name, status: "pending_approval", draftId: row.id, expectedRevision: input.expectedRevision, emails: [publicMessage(row)] };
 		await deleteMessageWithObjects(context.env, db, row.id, row.rawR2Key);
 		return { draftId: row.id, status: "discarded" };

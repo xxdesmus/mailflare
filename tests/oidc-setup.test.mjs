@@ -228,3 +228,15 @@ test("an admin who may not manage users gets 403 from both routes", async () => 
 	assert.equal((await post(admin, { userIds: ["u2"], mode: "email" })).status, 403);
 	assert.equal(globalThis.oidcSetup.mail.length, 0);
 });
+
+test("a delegated user manager cannot list or create setup links for an administrator", async () => {
+	setup({ adminUser: { id: "u1", role: "admin", isPrimaryAdmin: false, canManageUsers: true } });
+	sqlite.prepare("INSERT INTO users (id, email, name, password_hash, role, is_primary_admin, created_at) VALUES ('u4', 'other-admin@mail.test', 'Other Admin', 'x', 'admin', 0, 1)").run();
+	const list = await (await admin.GET(new Request(`${ORIGIN}/api/admin/sso-setup`))).json();
+	assert.deepEqual(list.users.map((user) => user.id).sort(), ["u2", "u3"], "an admin is not in a delegated manager's list");
+	assert.equal((await post(admin, { userIds: ["u4"], mode: "link" })).status, 403);
+	assert.equal((await post(admin, { userIds: ["u4"], mode: "email" })).status, 403);
+	assert.equal(count("SELECT count(*) AS n FROM oidc_attempts WHERE purpose = 'setup_link'"), 0);
+	assert.equal(globalThis.oidcSetup.mail.length, 0);
+	assert.equal((await post(admin, { userIds: ["u2"], mode: "link" })).status, 200, "plain users remain manageable");
+});

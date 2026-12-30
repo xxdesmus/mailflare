@@ -23,6 +23,7 @@ await build({
 			export { POST as setupDomain } from "./src/app/api/setup/domain/route.ts";
 			export { POST as setupMx } from "./src/app/api/setup/domain/mx/route.ts";
 			export { POST as register } from "./src/app/api/auth/register/route.ts";
+			export { claimFirstRunAdmin } from "./src/lib/auth/setup.ts";
 		`,
 		resolveDir: root,
 		sourcefile: "setup-skip-dns-entry.ts",
@@ -38,7 +39,7 @@ await build({
 	logLevel: "silent",
 });
 
-const { SqliteDatabase, applyMigrations, setupDomain, setupMx, register } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
+const { SqliteDatabase, applyMigrations, setupDomain, setupMx, register, claimFirstRunAdmin } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
 
 function post(handler, path, body) {
 	return handler(new Request(`https://mailflare.test${path}`, {
@@ -147,4 +148,13 @@ test("first-run setup domain plus register with skipDns records the domain as ma
 	const mailbox = f.database.db.prepare("SELECT local_part FROM mailboxes").get();
 	assert.equal(mailbox.local_part, "ada");
 	assert.deepEqual(f.calls, []);
+});
+
+test("a second first-run admin claim is refused at the database", async (t) => {
+	const f = await fixture(t);
+	const claim = (id) => claimFirstRunAdmin({ DB: f.database }, { id, email: `${id}@example.com`, resetEmail: null, passwordHash: "x", name: id });
+	assert.equal(await claim("first"), true);
+	assert.equal(await claim("second"), false);
+	const admins = f.database.db.prepare("SELECT id FROM users WHERE role = 'admin'").all();
+	assert.deepEqual(admins.map((row) => row.id), ["first"]);
 });

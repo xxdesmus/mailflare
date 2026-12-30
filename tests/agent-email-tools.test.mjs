@@ -104,6 +104,17 @@ test("assistant reads mail, creates an editable reply draft, and invokes tools t
 	assert.ok(database.db.prepare("SELECT id FROM messages WHERE id = ?").get(newDraft.draftId));
 	await runEmailTool(direct, "discard_draft", { draftId: newDraft.draftId, expectedRevision: 1 });
 	assert.equal(database.db.prepare("SELECT id FROM messages WHERE id = ?").get(newDraft.draftId), undefined);
+	const keyA = { ...context, origin: "mcp", mcpKeyId: "key-a" };
+	const keyB = { ...context, origin: "mcp", mcpKeyId: "key-b" };
+	const keyedDraft = await runEmailTool(keyA, "draft_email", { to: "customer@example.net", subject: "Keyed", body: "From key A." });
+	await assert.rejects(runEmailTool(keyB, "edit_draft", { draftId: keyedDraft.draftId, expectedRevision: 1, subject: "Hijacked" }), /not found/i);
+	await assert.rejects(runEmailTool(keyB, "discard_draft", { draftId: keyedDraft.draftId, expectedRevision: 1 }), /cannot be discarded/);
+	const chatDraft = await runEmailTool(context, "draft_email", { to: "customer@example.net", subject: "Chat", body: "From chat." });
+	await assert.rejects(runEmailTool(keyA, "edit_draft", { draftId: chatDraft.draftId, expectedRevision: 1, subject: "Hijacked" }), /not found/i);
+	await assert.rejects(runEmailTool(keyA, "discard_draft", { draftId: chatDraft.draftId, expectedRevision: 1 }), /cannot be discarded/);
+	await runEmailTool(keyA, "edit_draft", { draftId: keyedDraft.draftId, expectedRevision: 1, subject: "Edited" });
+	await runEmailTool(keyA, "discard_draft", { draftId: keyedDraft.draftId, expectedRevision: 2 });
+	assert.equal(database.db.prepare("SELECT id FROM messages WHERE id = ?").get(keyedDraft.draftId), undefined);
 	await runEmailTool(direct, "mark_email_read", { emailId: "email-1", read: true });
 	assert.equal(database.db.prepare("SELECT read FROM messages WHERE id = 'email-1'").get().read, 1);
 	await runEmailTool(direct, "move_email", { emailId: "email-1", destination: "archived" });

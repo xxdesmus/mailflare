@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { setDefaultPromotions } from "@/lib/promotions/settings";
 import { mailboxes, users } from "@/db/schema";
 import { hashPassword, PASSWORDLESS_PASSWORD_HASH } from "@/lib/auth/password";
-import { hasAdminAccount } from "@/lib/auth/setup";
+import { claimFirstRunAdmin, hasAdminAccount } from "@/lib/auth/setup";
 import { SESSION_COOKIE } from "@/lib/auth/session";
 import { createEnrollmentGrant, SETUP_COOKIE } from "@/lib/auth/webauthn/grants";
 import { newId } from "@/lib/ids";
@@ -58,17 +58,17 @@ export async function POST(request: Request) {
 	}
 
 	const userId = newId("usr");
-	await db.insert(users).values({
+	// The check above is only a fast path. The database decides the winner: the insert runs
+	// only while no admin exists, so two concurrent first-run registrations cannot both succeed.
+	if (!(await claimFirstRunAdmin(env, {
 		id: userId,
-		// Opening a message must not tell the sender; the column default predates this and stays "allow".
-		remoteContentMode: "ask",
 		email,
-		resetEmail: firstRunParsed.data.resetEmail,
+		resetEmail: firstRunParsed.data.resetEmail ?? null,
 		passwordHash: usePasskey ? PASSWORDLESS_PASSWORD_HASH : hashPassword(password!),
 		name,
-		role: "admin",
-		isPrimaryAdmin: true,
-	});
+	}))) {
+		return NextResponse.json({ error: "Registration is closed after the first account is created" }, { status: 403 });
+	}
 
 	// Create the setup grant before touching DNS. If it cannot be written, the
 	// account has no usable sign-in method and registration is already closed,
