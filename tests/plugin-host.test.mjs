@@ -125,6 +125,18 @@ test("the rate limiter resets each minute", () => {
 	assert.equal(allow("a", 2), true);
 });
 
+test("filling the rate limiter evicts the oldest bucket, not every client's quota", () => {
+	const now = 0;
+	const allow = createRateLimiter(() => now);
+	for (let index = 0; index < 10_000; index += 1) assert.equal(allow(`ip-${index}`, 2), true);
+	assert.equal(allow("new-client", 2), true, "a new client evicts the oldest bucket");
+	assert.equal(allow("ip-0", 2), true, "the oldest client starts a fresh window");
+	assert.equal(allow("ip-0", 2), true);
+	assert.equal(allow("ip-0", 2), false, "but it is limited again immediately");
+	assert.equal(allow("ip-9999", 2), true, "a recent client keeps its bucket");
+	assert.equal(allow("ip-9999", 2), false);
+});
+
 test("definitions are checked", () => {
 	assert.throws(() => definePlugin({ id: "Bad Id", capabilities: [] }), /Invalid plugin id/);
 	assert.throws(() => definePlugin({ id: "sneaky", capabilities: [], hooks: { "email:beforeDeliver": { handler() {} } } }), /transformHtml/);

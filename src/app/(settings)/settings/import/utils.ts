@@ -154,11 +154,12 @@ async function readImportJson<T extends object>(response: Response): Promise<T> 
 	}
 }
 
-export async function fetchImapFolders(form: ImapFormState): Promise<string[]> {
+export async function fetchImapFolders(mailboxId: string, form: ImapFormState): Promise<string[]> {
 	const response = await authFetch("/api/import/imap/folders", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
+			mailboxId,
 			host: form.host,
 			port: Number(form.port),
 			secure: form.secure,

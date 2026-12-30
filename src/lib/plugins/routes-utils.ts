@@ -33,7 +33,12 @@ export function createRateLimiter(now: () => number = Date.now) {
 		const time = now();
 		const entry = windows.get(key);
 		if (!entry || time - entry.start >= WINDOW_MS) {
-			if (windows.size >= MAX_TRACKED_KEYS) windows.clear();
+			if (!entry && windows.size >= MAX_TRACKED_KEYS) {
+				// Drop the oldest tracked client instead of every bucket, which would hand
+				// a fresh quota to a flood that fills the map.
+				const oldest = windows.keys().next().value;
+				if (oldest !== undefined) windows.delete(oldest);
+			}
 			windows.set(key, { start: time, count: 1 });
 			return true;
 		}

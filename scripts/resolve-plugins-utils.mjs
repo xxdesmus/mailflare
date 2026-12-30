@@ -465,8 +465,61 @@ export function schemaTableNames(source) {
 }
 
 /**
- * Tables a plugin owns (`mailflare.tables`). Existing apps may claim tables from the core schema.
- * Otherwise the owning plugin supplies the creation migration for each dialect.
+ * Core tables that moved into an app when the apps were extracted, and only that app may claim.
+ * A manifest cannot take over another core table (users, sessions, api_keys, ...).
+ */
+export const CORE_TABLE_OWNERS = {
+	"auto_reply_deliveries": "app-email",
+	"booking_confirmation_templates": "app-booking",
+	"booking_events": "app-booking",
+	"bookings": "app-booking",
+	"calendar_event_overrides": "app-calendar",
+	"calendar_events": "app-calendar",
+	"calendar_invite_tombstones": "app-calendar",
+	"calendar_occurrence_responses": "app-calendar",
+	"contact_details": "app-contacts",
+	"conversation_labels": "app-email",
+	"conversation_notes": "app-email",
+	"dav_calendar_objects": "app-calendar",
+	"dav_cards": "app-contacts",
+	"drive_items": "app-drive",
+	"drive_shares": "app-drive",
+	"drive_upload_parts": "app-drive",
+	"email_client_accounts": "email-client",
+	"email_client_folders": "email-client",
+	"email_client_messages": "email-client",
+	"email_templates": "app-email",
+	"folders": "app-email",
+	"follow_ups": "app-email",
+	"jmap_change_floor": "app-email",
+	"jmap_changes": "app-email",
+	"jmap_mailbox_revisions": "app-email",
+	"jmap_query_cache": "app-email",
+	"mailbox_access": "app-email",
+	"mailbox_aliases": "app-email",
+	"mailbox_promotion_settings": "app-email",
+	"mailbox_sender_preferences": "app-email",
+	"mailboxes": "app-email",
+	"meeting_links": "app-calls",
+	"message_action_undo_claims": "app-email",
+	"message_attachments": "app-email",
+	"messages": "app-email",
+	"outbound_jobs": "app-email",
+	"send_as_addresses": "app-email",
+	"shared_attachment_links": "app-email",
+	"spam_feedback": "app-email",
+	"spam_reputation": "app-email",
+	"spam_token_stats": "app-email",
+};
+
+/** Whether this plugin may claim or create a core table. */
+export function mayClaimCoreTable(plugin, table) {
+	return plugin.kind === "app" && CORE_TABLE_OWNERS[table] === plugin.id;
+}
+
+/**
+ * Tables a plugin owns (`mailflare.tables`). Existing apps may claim only the core tables
+ * they inherited when extracted. Otherwise the owning plugin supplies the creation migration for each dialect.
  */
 export function validateOwnedTables(catalog, schemaTables, migrationFiles = new Map()) {
 	const known = new Set(schemaTables);
@@ -476,9 +529,9 @@ export function validateOwnedTables(catalog, schemaTables, migrationFiles = new 
 		if (!Array.isArray(plugin.tables) || plugin.tables.some((table) => typeof table !== "string" || !/^[a-z_][a-z0-9_]*$/.test(table))) throw new Error(`Plugin ${plugin.id}: tables must be a list of lowercase SQL table names`);
 		for (const file of plugin.files ?? []) if (!plugin.tables.includes(file.table) || typeof file.column !== "string") throw new Error(`Plugin ${plugin.id}: files must name a column of one of its own tables`);
 		for (const table of plugin.tables) {
-			if (known.has(table) && plugin.kind !== "app") throw new Error(`Plugin ${plugin.id} cannot claim core table "${table}"`);
 			const clash = owners.get(table);
 			if (clash && clash !== plugin.id) throw new Error(`Plugins ${clash} and ${plugin.id} both own the table "${table}"`);
+			if (known.has(table) && !mayClaimCoreTable(plugin, table)) throw new Error(`Plugin ${plugin.id} cannot claim core table "${table}"`);
 			owners.set(table, plugin.id);
 		}
 	}
@@ -490,7 +543,8 @@ export function validateOwnedTables(catalog, schemaTables, migrationFiles = new 
 				if (!known.has(table) && !creates.has(table)) throw new Error(`Plugin ${plugin.id} owns "${table}" but no migration in migrations/${folder} creates it`);
 			}
 			for (const table of creates) {
-				if (owners.get(table) !== plugin.id && (!known.has(table) || plugin.kind !== "app")) throw new Error(`Plugin ${plugin.id} creates "${table}" in migrations/${folder} but does not own it`);
+				if (known.has(table) && !mayClaimCoreTable(plugin, table)) throw new Error(`Plugin ${plugin.id} cannot create core table "${table}" in migrations/${folder}`);
+				if (owners.get(table) !== plugin.id && !known.has(table)) throw new Error(`Plugin ${plugin.id} creates "${table}" in migrations/${folder} but does not own it`);
 			}
 		}
 	}

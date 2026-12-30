@@ -147,7 +147,7 @@ export default function SettingsImportPage({ embedded = false }: { embedded?: bo
       label: t("importPage.discovering"),
     });
     try {
-      const discoveredFolders = await fetchImapFolders(imapForm);
+      const discoveredFolders = await fetchImapFolders(selectedMailbox.id, imapForm);
       const expandedSources: ImportSourceItem[] = [];
       for (const source of selectedSources) {
         if (source.id === "system:others") {

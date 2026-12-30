@@ -49,7 +49,9 @@ export async function getPluginStates(env: CloudflareEnv): Promise<Map<string, P
 			if (saved && !states.has(id)) states.set(id, saved);
 		}
 	} catch (error) {
-		if (!isMissingTableError(error)) console.error("Reading plugin states failed", error);
+		// Only an unmigrated database means every plugin is on. Any other read error
+		// must not turn a disabled plugin back on for the cache window.
+		if (!isMissingTableError(error)) throw error;
 	}
 	blockIncomplete(env, states);
 	cache.set(env.DB, { at: Date.now(), states });

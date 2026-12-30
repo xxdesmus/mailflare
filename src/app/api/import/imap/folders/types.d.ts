@@ -1,4 +1,5 @@
 export type ImapFolderListRequest = {
+	mailboxId?: string;
 	host?: string;
 	port?: number;
 	secure?: boolean;

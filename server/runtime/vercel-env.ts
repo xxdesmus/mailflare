@@ -8,6 +8,7 @@ import { readBlobCredentials, VercelBlobBucket } from "./vercel-blob";
 import { openQStashQueue, readQStashConfig, type QueueName } from "./vercel-queue";
 import { openVercelQueue, openVercelQueues } from "./vercel-queues";
 import { openDatabaseRateLimiter, openUpstashRateLimiter, readUpstashConfig, type RateLimitStore } from "./vercel-rate-limit";
+import { installPublicFetch } from "./public-fetch";
 
 /** Database drivers that keep data in a local file or in process memory, which a Vercel function loses. */
 const LOCAL_DRIVERS = ["d1", "better-sqlite3", "bun-sqlite", "pglite"];
@@ -129,6 +130,10 @@ export function createVercelEnv(input: Vars = process.env): CloudflareEnv {
 let cached: CloudflareEnv | undefined;
 
 export function getVercelEnv(): CloudflareEnv {
-	cached ??= createVercelEnv();
+	if (!cached) {
+		// Match the self-hosted server: outbound fetches connect only to public addresses.
+		installPublicFetch();
+		cached = createVercelEnv();
+	}
 	return cached;
 }

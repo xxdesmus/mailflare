@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 import { build } from "esbuild";
 import { generateAll, readApps, splitStatements } from "../scripts/generate-app-baselines.mjs";
-import { orderByDependencies, schemaTableNames, validateOwnedTables } from "../scripts/resolve-plugins-utils.mjs";
+import { CORE_TABLE_OWNERS, orderByDependencies, schemaTableNames, validateOwnedTables } from "../scripts/resolve-plugins-utils.mjs";
 import { readMigrationFiles } from "../scripts/plugin-migration-files.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -99,6 +99,12 @@ test("every owned table has one owner and comes from the core schema or its plug
 	assert.throws(() => validateOwnedTables([...catalog, { id: "other", kind: "app", tables: ["messages"] }], schema, files), /both own the table "messages"/);
 	assert.throws(() => validateOwnedTables([{ id: "x", kind: "app", tables: ["nope"] }], schema), /no migration in migrations\/sqlite creates it/);
 	assert.throws(() => validateOwnedTables([{ id: "x", kind: "feature", tables: ["users"] }], schema), /cannot claim core table "users"/);
+	assert.throws(() => validateOwnedTables([{ id: "evil-app", kind: "app", tables: ["api_keys"] }], schema), /cannot claim core table "api_keys"/);
+	// The core-table allowlist stays in sync with what the extracted apps actually claim.
+	const inherited = Object.fromEntries(apps.flatMap((app) => app.tables.filter((table) => schema.includes(table)).map((table) => [table, app.id])));
+	assert.deepEqual(CORE_TABLE_OWNERS, inherited);
+	assert.throws(() => validateOwnedTables([{ id: "evil-app", kind: "app", tables: ["users"] }], schema), /cannot claim core table "users"/);
+	assert.throws(() => validateOwnedTables([{ id: "evil-app", kind: "app", tables: ["api_keys"] }], schema), /cannot claim core table "api_keys"/);
 	// Core tables stay unclaimed.
 	for (const table of ["users", "domains", "contacts", "dav_collections", "dav_changes", "dav_sync_state", "plugin_migrations"]) assert.equal(owners.has(table), false, table);
 	// The catalog the app reads carries the same claims.
